@@ -1,0 +1,7 @@
+--- a/shairport.c
++++ b/shairport.c
+@@ -596,3 +596,3 @@
+-  config.model = strdup("ShairportSync");
++  config.model = strdup("AudioAccessory6,1");
+   // config.model = strdup("AirPort10,115");
+   //  config.model = strdup("AudioAccessory5,1");

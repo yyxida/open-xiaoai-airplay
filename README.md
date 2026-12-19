@@ -2,23 +2,29 @@
 
 让刷机后的小爱音箱 Pro 支持 **AirPlay 2**，iPhone / iPad / Mac 可以直接在“隔空播放”里选择音箱投送音频。
 
-- 只走局域网，不经过小米云
+- AirPlay 音频走局域网；小爱语音功能继续使用原厂服务
 - 不修改固件、不重启任何小米系统服务
 - 与小爱自身的声音混音输出：播放中喊“小爱同学”可以正常唤醒对话
 - AirPlay 音量只在软件内调节，不改动小爱自身的音量
-- 开机自动启动，就绪后播放一声提示音
+- 开机自动启动，就绪后播放提示音（默认系统音量上限 40%）
+- 音乐灯条随 AirPlay 开启、停止；小爱回应结束后恢复灯条
+- 小爱唤醒时自动降低 AirPlay 音乐，默认保留 20% 振幅，实际 TTS 播报结束后平滑恢复
 
 基于 [Shairport Sync](https://github.com/mikebrady/shairport-sync) + [NQPTP](https://github.com/mikebrady/nqptp) 交叉编译，运行在 [open-xiaoai](https://github.com/idootop/open-xiaoai) 刷机后的音箱上。
+
+## 当前发布成果（r03）
+
+版本：**v5.6.1-oh2p.1**，基于用户实机通过的 r03（dev.3）。[版本记录与验收](docs/release-r03.md)。
 
 ## 已测试环境
 
 > [!IMPORTANT]
-> 目前只在下面这台设备上测试过，其他型号 / 固件请先确认系统环境（见[技术细节](docs/airplay.md#设备环境)）。
+> 已在 OH2P 上测试过基础 AirPlay 和增强功能，其他型号 / 固件请先确认系统环境（见[技术细节](docs/airplay.md#设备环境)）。
 
 | 项 | 版本 |
 | --- | --- |
 | 音箱 | Xiaomi 智能音箱 Pro（**OH2P**） |
-| 固件 | **1.58.6**（open-xiaoai 补丁固件），LEDE，用户态 armhf / glibc 2.25 |
+| 固件 | **1.58.6**（原项目基础验证）；**1.62.41**（r03 增强功能实机验收），armhf / glibc 2.25 |
 | SSH | Dropbear 2017.75 |
 | 发送端 | iPhone、iPad、Mac |
 
@@ -27,14 +33,15 @@
 | 网易云等音乐 App | ✅ | ✅ |
 | B 站等视频 App、系统音频、游戏 | ✅ | ❌ 发送端只发静音 |
 | 播放中唤醒“小爱同学” | ✅ | ✅ |
-| 重启后自动启动 | ✅ | ✅ |
+| 重启后自动启动（原项目） | ✅ | ✅ |
+| r03 音乐灯、提示音限音量、TTS 自动压低与恢复 | ✅ | 未实测 |
 
 ## 目录结构
 
 ```
 airplay2/          # AirPlay 2：源码、配置、启动脚本（新二进制由 build/dist 生成）
-├── shairport-sync
-├── nqptp
+├── shairport-sync  # 原项目预编译文件
+├── nqptp          # 原项目预编译文件
 ├── shairport-sync.conf
 ├── airplay.conf   # 语音闪避、灯条和提示音配置
 ├── airplay.sh     # 守护脚本：等待网络就绪、启动并守护 nqptp / shairport-sync、就绪提示音
@@ -114,7 +121,7 @@ AIRPLAY=1 ./build.sh    # AirPlay 1
 
 部署时将新编译的 `shairport-sync`、`voice-watch`（可执行）、更新后的 `airplay.sh`、`airplay.conf` 和 `shairport-sync.conf` 一并放入 `/data/airplay/`，先备份现有文件。停止旧守护后即可用 `/data/airplay/airplay.sh` 启动。详见 [语音闪避设计与验收](docs/voice-duck-design.md)。
 
-编译基于 open-xiaoai 提供的交叉编译环境 [`idootop/open-xiaoai-runtime:oh2p`](https://github.com/idootop/open-xiaoai/tree/main/packages/runtime)，详见[技术细节](docs/airplay.md#编译)。增强版采用固定上游版本：Shairport Sync 5.6.1（`b991d913`）、NQPTP 1.2.9。
+编译基于 open-xiaoai 提供的交叉编译环境 [`idootop/open-xiaoai-runtime:oh2p`](https://github.com/idootop/open-xiaoai/tree/main/packages/runtime)，详见[技术细节](docs/airplay.md#编译)。增强版采用固定上游版本：Shairport Sync 5.6.1（`b991d913`）、NQPTP 1.2.9。AP2 构建会应用 HomePod 型号补丁（AudioAccessory6,1）。
 
 ## 致谢
 

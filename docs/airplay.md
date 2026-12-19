@@ -1,6 +1,6 @@
 # 技术细节
 
-本文记录在小爱音箱 Pro（OH2P，固件 1.58.6）上实现 AirPlay 的过程、设计取舍、调试方法和已知问题。
+本文记录小爱音箱 Pro（OH2P）基础 AirPlay 的原项目经验（固件 1.58.6）及 r03 增强成果（固件 1.62.41），以及设计、调试方法和已知问题。
 
 ## 设备环境
 
@@ -53,7 +53,7 @@ client 的所有功能（唤醒词、指令、播放状态监听，录音转发�
 1. 用 `/tmp/airplay.pid` 防止重复启动
 2. 等 wlan0 拿到 IPv4 地址（开机过早启动会导致 nqptp 锁定不了时钟，见[已知问题 4](#4-开机后能连上但没有声音)）
 3. 等系统 `mdnsd` 运行
-4. 启动 nqptp、shairport-sync，各自异常退出后 5 秒自动重启（日志 `/tmp/nqptp.log`、`/tmp/airplay.log`）
+4. 按创建好的功能配置启动 nqptp、voice-watch 和 shairport-sync；异常退出后重新拉起（日志 `/tmp/nqptp.log`、`/tmp/airplay-voice.log`、`/tmp/airplay.log`）
 5. nqptp 在运行、shairport-sync 在监听 7000、小爱的 `mediaplayer` 已就绪后，用 `miplayer` 播放一次提示音（`READY_SOUND`，默认 `/data/airplay/ready.wav`）
 
 ## 编译
