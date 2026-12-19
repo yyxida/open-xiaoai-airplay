@@ -224,7 +224,11 @@ cp "$SPS/shairport-sync" "$DIST/shairport-sync"
 $STRIP "$DIST/shairport-sync"
 
 BINS=("$DIST/shairport-sync")
-[ "$AIRPLAY" = 2 ] && BINS+=("$DIST/nqptp")
+if [ "$AIRPLAY" = 2 ]; then
+  "$CC" $CFLAGS -Wall -Wextra -std=c99 /airplay2/voice-watch.c -o "$DIST/voice-watch" -lrt
+  "$STRIP" "$DIST/voice-watch"
+  BINS+=("$DIST/nqptp" "$DIST/voice-watch")
+fi
 for bin in "${BINS[@]}"; do
   echo
   echo "==> $(basename "$bin") 动态依赖："

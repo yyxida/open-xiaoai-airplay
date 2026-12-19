@@ -2,3 +2,6 @@ build/.build
 build/.build.log
 build/dist
 .DS_Store
+/.omx/
+/reference/
+/成品/

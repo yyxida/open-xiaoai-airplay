@@ -3,7 +3,7 @@
 #   SHAIRPORT_SRC=/path/to/shairport-sync ./build.sh   # AirPlay 2（默认）
 #   AIRPLAY=1 ./build.sh                               # AirPlay 1（classic）
 # shairport-sync 源码默认放在本仓库同级目录（../../shairport-sync）
-# 产物：dist/shairport-sync、dist/nqptp（ARMv7 / glibc 2.25，可直接在小爱音箱 Pro 上运行）
+# 产物：dist/shairport-sync、dist/nqptp、dist/voice-watch（ARMv7 / glibc 2.25）
 
 set -euo pipefail
 
@@ -25,5 +25,6 @@ fi
 docker run --rm --platform linux/amd64 \
   -e AIRPLAY="${AIRPLAY:-2}" \
   -v "$PWD:/work" \
+  -v "$(cd ../airplay2 && pwd):/airplay2:ro" \
   -v "$(cd "$SHAIRPORT_SRC" && pwd):/src:ro" \
   "$IMAGE" bash /work/scripts/build-in-docker.sh

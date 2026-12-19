@@ -32,12 +32,14 @@
 ## 目录结构
 
 ```
-airplay2/          # AirPlay 2（推荐）：预编译二进制 + 配置 + 启动脚本
+airplay2/          # AirPlay 2：源码、配置、启动脚本（新二进制由 build/dist 生成）
 ├── shairport-sync
 ├── nqptp
 ├── shairport-sync.conf
+├── airplay.conf   # 语音闪避、灯条和提示音配置
 ├── airplay.sh     # 守护脚本：等待网络就绪、启动并守护 nqptp / shairport-sync、就绪提示音
 ├── ready.wav      # 默认的就绪提示音（可替换）
+├── voice-watch.c  # 语音事件监听和音乐灯控制源码（编译为 voice-watch）
 └── init.sh        # 开机入口 /data/init.sh 中需要的一行
 airplay1/          # AirPlay 1（classic）：只支持音乐类 App，备用
 build/             # 交叉编译脚本、Dockerfile、补丁
@@ -48,7 +50,7 @@ docs/
 
 ## 安装
 
-前提：音箱已按 open-xiaoai 的[刷机教程](https://github.com/idootop/open-xiaoai/blob/main/docs/flash.md)刷入补丁固件，可以 SSH 登录。推荐先配置 [SSH 公钥认证](docs/ssh-pubkey.md)。
+前提：音箱已按 open-xiaoai 的[刷机教程](https://github.com/idootop/open-xiaoai/blob/main/docs/flash.md)刷入补丁固件，可以 SSH 登录。推荐先配置 [SSH 公钥认证](docs/ssh-pubkey.md)。先按下文从源码编译增强版；以下部署命令使用 build/dist 中的产物。
 
 ```bash
 # 音箱上的 Dropbear 只支持 ssh-rsa；scp 需要 -O 使用旧协议
@@ -56,8 +58,8 @@ SPEAKER=root@192.168.31.240
 O="-o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa"
 
 ssh $O $SPEAKER 'mkdir -p /data/airplay'
-scp -O $O airplay2/shairport-sync airplay2/nqptp airplay2/shairport-sync.conf airplay2/airplay.sh airplay2/ready.wav $SPEAKER:/data/airplay/
-ssh $O $SPEAKER 'chmod +x /data/airplay/shairport-sync /data/airplay/nqptp /data/airplay/airplay.sh'
+scp -O $O build/dist/shairport-sync build/dist/nqptp build/dist/voice-watch airplay2/shairport-sync.conf airplay2/airplay.conf airplay2/airplay.sh airplay2/ready.wav $SPEAKER:/data/airplay/
+ssh $O $SPEAKER 'chmod +x /data/airplay/shairport-sync /data/airplay/nqptp /data/airplay/voice-watch /data/airplay/airplay.sh'
 
 # 立即启动
 ssh $O $SPEAKER '/data/airplay/airplay.sh > /dev/null 2>&1 &'
@@ -82,13 +84,21 @@ ssh $O $SPEAKER '/data/airplay/airplay.sh > /dev/null 2>&1 &'
 - `name`：隔空播放列表中显示的名字
 - `default_airplay_volume`：启动后首次连接的音量（-30 ~ 0，默认 -24 即 20%；运行期间会记住上次的音量）
 
+`/data/airplay/airplay.conf`：
+
+- `AIRPLAY_VOICE_DUCK=1`：默认启用小爱唤醒自动降音量。
+- `AIRPLAY_MUSIC_LED=1`：默认启用音乐灯条，并在语音结束后按播放状态恢复。
+- `AIRPLAY_DUCK_GAIN=20`：语音期间保留 20% 的原有音乐振幅（约 -14 dB）。
+- `READY_SOUND_VOLUME=40`：提示音期间系统 `mysoftvol` 控件上限为 40%；原音量更低则保持，播完恢复原值。空值关闭限制。
+
+编辑配置文件顶部的默认数值后，完整重启 AirPlay 守护脚本即可生效，环境变量可以临时覆盖默认值。
+
 `/data/airplay/airplay.sh`：
 
 - `READY_SOUND`：就绪提示音，默认是 `/data/airplay/ready.wav`，**可替换**：直接用自己的 wav / mp3 / opus 覆盖 `ready.wav`，
-  或把 `READY_SOUND` 指向其他文件（包括系统自带的音效，见[技术细节](docs/airplay.md#就绪提示音)）；置空则不播放。
-  `ready.wav` 不存在时使用系统自带的 `bluetooth_connect.opus`
+  或把 `READY_SOUND` 指向其他文件（包括系统自带的音效，见[技术细节](docs/airplay.md#就绪提示音)）；置空则不播放。`ready.wav` 不存在时使用系统自带的 `bluetooth_connect.opus`。
 
-修改后执行 `killall shairport-sync`，守护脚本会在 5 秒内重新拉起。
+仅修改 `shairport-sync.conf` 时可重启 Shairport Sync 子进程，由守护脚本重新拉起；修改 `airplay.conf` 则需要完整重启守护。
 
 ## 从源码编译
 
@@ -96,12 +106,15 @@ ssh $O $SPEAKER '/data/airplay/airplay.sh > /dev/null 2>&1 &'
 
 ```bash
 git clone https://github.com/mikebrady/shairport-sync.git   # 与本仓库放在同级目录
+git -C shairport-sync checkout b991d913
 cd open-xiaoai-airplay/build
 ./build.sh              # AirPlay 2，产物在 build/dist/
 AIRPLAY=1 ./build.sh    # AirPlay 1
 ```
 
-编译基于 open-xiaoai 提供的交叉编译环境 [`idootop/open-xiaoai-runtime:oh2p`](https://github.com/idootop/open-xiaoai/tree/main/packages/runtime)，详见[技术细节](docs/airplay.md#编译)。预编译二进制使用的上游版本：Shairport Sync 5.6.1（`b991d913`）、NQPTP 1.2.9。
+部署时将新编译的 `shairport-sync`、`voice-watch`（可执行）、更新后的 `airplay.sh`、`airplay.conf` 和 `shairport-sync.conf` 一并放入 `/data/airplay/`，先备份现有文件。停止旧守护后即可用 `/data/airplay/airplay.sh` 启动。详见 [语音闪避设计与验收](docs/voice-duck-design.md)。
+
+编译基于 open-xiaoai 提供的交叉编译环境 [`idootop/open-xiaoai-runtime:oh2p`](https://github.com/idootop/open-xiaoai/tree/main/packages/runtime)，详见[技术细节](docs/airplay.md#编译)。增强版采用固定上游版本：Shairport Sync 5.6.1（`b991d913`）、NQPTP 1.2.9。
 
 ## 致谢
 

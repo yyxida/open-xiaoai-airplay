@@ -1,0 +1,4 @@
+airplay2/airplay.conf text eol=lf
+airplay2/airplay.sh text eol=lf
+airplay2/init.sh text eol=lf
+airplay2/shairport-sync.conf text eol=lf

@@ -35,6 +35,7 @@
 
 - **声音输出**：输出到 ALSA `default`，经过 dmix 和小爱的声音混音，不独占声卡；`vis` fifo 链路也保持不变，播放中唤醒正常
 - **音量**：不设置 `mixer_control_name`，AirPlay 音量只在 shairport-sync 内部衰减，不改动小爱的 `mysoftvol`
+- **语音闪避（默认开启，dev.3 实机通过）**：小爱唤醒时对 AirPlay PCM 叠加独立临时衰减。在 `/data/airplay/airplay.conf` 可配置语音闪避、音乐灯和提示音音量上限。具体接入点与验收见 [临时音量衰减层设计](voice-duck-design.md)。
 - **mDNS**：不重启、不替换系统 `mdnsd`（见[已知问题 1](#1-系统-mdnsd-的-socket-文件丢失)），改用 shairport-sync 内置的 tinysvcmdns，与 `mdnsd`、`micont_rtmapp` 通过 `SO_REUSEADDR` 共用 UDP 5353
 - **只走局域网**：不需要外网，启动时不等待外网连通
 

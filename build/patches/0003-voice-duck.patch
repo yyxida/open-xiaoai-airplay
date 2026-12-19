@@ -1,0 +1,191 @@
+--- a/player.c
++++ b/player.c
+@@ -42,6 +42,7 @@
+ #include <sys/stat.h>
+ #include <sys/syslog.h>
+ #include <sys/types.h>
++#include <time.h>
+ #include <unistd.h>
+ 
+ 
+@@ -1889,12 +1890,147 @@
+   return sp >> 32;
+ }
+ 
++// Voice ducking is opt-in and consumes a short-lived local lease published by
++// the voice monitor. The file is read only by a normal-priority control thread.
++#define DUCK_UNITY 65536u
++#define DUCK_MAX_LEASE_MS 65000u
++static uint32_t duck_sequence, duck_expiry_lo, duck_expiry_hi, duck_percent;
++static int duck_enabled;
++static pthread_once_t duck_once = PTHREAD_ONCE_INIT;
++
++// Publish a deadline and gain with lock-free 32-bit atomics. A reader uses
++// one sequence check and defaults to unity if a publication is in progress.
++static uint64_t duck_now_ms(void) {
++  struct timespec now;
++  if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
++    return UINT64_MAX;
++  return (uint64_t)now.tv_sec * 1000 + (unsigned)now.tv_nsec / 1000000;
++}
++
++static void *duck_reader(void *unused) {
++  (void)unused;
++  for (;;) {
++    uint64_t deadline = 0;
++    unsigned gain = 100;
++    int fd = open("/tmp/airplay-voice/duck", O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
++    if (fd >= 0) {
++      struct stat st;
++      char buf[80];
++      ssize_t len = -1;
++      if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
++          !(st.st_mode & (S_IWGRP | S_IWOTH)))
++        len = read(fd, buf, sizeof(buf) - 1);
++      close(fd);
++      if (len > 0 && len < (ssize_t)sizeof(buf) - 1) {
++        uint64_t expires;
++        unsigned percent;
++        char extra;
++        buf[len] = '\0';
++        uint64_t now = duck_now_ms();
++        if (sscanf(buf, "%" SCNu64 " %u %c", &expires, &percent, &extra) == 2 &&
++            percent < 100 && expires > now && expires - now <= DUCK_MAX_LEASE_MS) {
++          deadline = expires;
++          gain = percent;
++        }
++      }
++    }
++    __atomic_add_fetch(&duck_sequence, 1, __ATOMIC_SEQ_CST);
++    __atomic_store_n(&duck_expiry_lo, (uint32_t)deadline, __ATOMIC_SEQ_CST);
++    __atomic_store_n(&duck_expiry_hi, (uint32_t)(deadline >> 32), __ATOMIC_SEQ_CST);
++    __atomic_store_n(&duck_percent, gain, __ATOMIC_SEQ_CST);
++    __atomic_add_fetch(&duck_sequence, 1, __ATOMIC_SEQ_CST);
++    struct timespec pause = {0, 50000000};
++    nanosleep(&pause, NULL);
++  }
++  return NULL;
++}
++
++static void duck_init(void) {
++  const char *enabled = getenv("AIRPLAY_VOICE_DUCK");
++  if (!enabled || strcmp(enabled, "1") || !__atomic_always_lock_free(sizeof(duck_sequence), 0))
++    return;
++  pthread_attr_t attr;
++  if (pthread_attr_init(&attr) != 0)
++    return;
++  struct sched_param priority = {0};
++  pthread_t reader;
++  if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0 &&
++      pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED) == 0 &&
++      pthread_attr_setschedpolicy(&attr, SCHED_OTHER) == 0 &&
++      pthread_attr_setschedparam(&attr, &priority) == 0 &&
++      pthread_create(&reader, &attr, duck_reader, NULL) == 0)
++    duck_enabled = 1;
++  pthread_attr_destroy(&attr);
++}
++
++// Each player owns its ramp, including its position within an interleaved frame.
++static __thread uint32_t duck_current = DUCK_UNITY;
++static __thread uint32_t duck_target = DUCK_UNITY;
++static __thread uint32_t duck_step, duck_remainder, duck_error, duck_frames, duck_remaining;
++static __thread unsigned duck_channel;
++
++static void duck_begin_buffer(void) {
++  if (!duck_enabled)
++    return;
++  uint32_t target = DUCK_UNITY;
++  uint32_t before = __atomic_load_n(&duck_sequence, __ATOMIC_SEQ_CST);
++  if (!(before & 1u)) {
++    uint64_t deadline = __atomic_load_n(&duck_expiry_hi, __ATOMIC_SEQ_CST);
++    deadline = (deadline << 32) | __atomic_load_n(&duck_expiry_lo, __ATOMIC_SEQ_CST);
++    uint32_t percent = __atomic_load_n(&duck_percent, __ATOMIC_SEQ_CST);
++    uint32_t after = __atomic_load_n(&duck_sequence, __ATOMIC_SEQ_CST);
++    // The absolute deadline also protects playback if the reader stops.
++    if (before == after && deadline > duck_now_ms() && percent < 100)
++      target = percent * DUCK_UNITY / 100;
++  }
++  duck_channel = 0;
++  if (target != duck_target) {
++    duck_target = target;
++    unsigned rate = RATE_FROM_ENCODED_FORMAT(config.current_output_configuration);
++    unsigned frames = target < duck_current ? rate / 10 : rate * 3 / 10;
++    if (!frames)
++      frames = 1;
++    uint32_t delta = target < duck_current ? duck_current - target : target - duck_current;
++    duck_step = delta / frames;
++    duck_remainder = delta % frames;
++    duck_frames = duck_remaining = frames;
++    duck_error = 0;
++  }
++}
++
++static inline uint32_t duck_sample_gain(unsigned channels) {
++  if (!duck_enabled || (duck_current == DUCK_UNITY && duck_target == DUCK_UNITY))
++    return DUCK_UNITY;
++  if (!duck_channel && duck_remaining) {
++    uint32_t step = duck_step;
++    duck_error += duck_remainder;
++    if (duck_error >= duck_frames) {
++      duck_error -= duck_frames;
++      step++;
++    }
++    if (duck_current < duck_target)
++      duck_current += step;
++    else
++      duck_current -= step;
++    duck_remaining--;
++  }
++  if (++duck_channel >= channels)
++    duck_channel = 0;
++  return duck_current;
++}
++
+ static inline void process_sample(int32_t sample, char **outp, sps_format_t format, int volume,
+                                   int dither, rtsp_conn_info *conn) {
+   int64_t hyper_sample = sample;
+   int result = 0;
+ 
+-  if (conn->do_loudness != 0) {
++  uint32_t duck_gain = duck_sample_gain(conn->input_num_channels);
++  if (duck_gain != DUCK_UNITY) {
++    // Loudness DSP has already applied the base gain in this branch.
++    int64_t base_volume = conn->do_loudness != 0 ? (int64_t)DUCK_UNITY : volume;
++    hyper_sample *= (base_volume * duck_gain);
++    dither = 1;
++  } else if (conn->do_loudness != 0) {
+     hyper_sample <<=
+         32; // Do not apply volume as it has already been done with the Loudness DSP filter
+   } else {
+@@ -3002,6 +3138,7 @@
+ // stuff: 1 means add 1; 0 means do nothing; -1 means remove 1
+ static int stuff_buffer_basic_32(int32_t *inptr, int length, sps_format_t l_output_format,
+                                  char *outptr, int stuff, int dither, rtsp_conn_info *conn) {
++  duck_begin_buffer();
+   int tstuff = 0;
+   if (length >= 3) {
+     tstuff = stuff;
+@@ -3072,6 +3209,7 @@
+ 
+ static int stuff_buffer_vernier(int32_t *inptr, int length, sps_format_t l_output_format,
+                                 char *outptr, int stuff, int dither, rtsp_conn_info *conn) {
++  duck_begin_buffer();
+   int tstuff = 0;
+   if (length >= 3) {
+     tstuff = stuff;
+@@ -3220,6 +3358,7 @@
+ 
+ int stuff_buffer_soxr_32(int32_t *inptr, int length, sps_format_t l_output_format, char *outptr,
+                          int stuff, int dither, rtsp_conn_info *conn) {
++  duck_begin_buffer();
+   // if (scratchBuffer == NULL) {
+   //  die("soxr scratchBuffer not initialised.");
+   //}
+@@ -3583,6 +3722,7 @@
+ 
+ void *player_thread_func(void *arg) {
+   rtsp_conn_info *conn = (rtsp_conn_info *)arg;
++  pthread_once(&duck_once, duck_init);
+ #ifdef CONFIG_METADATA
+   uint64_t time_of_last_metadata_progress_update =
+       0; // the assignment is to stop a compiler warning...
