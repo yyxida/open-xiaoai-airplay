@@ -12,9 +12,11 @@
 
 基于 [Shairport Sync](https://github.com/mikebrady/shairport-sync) + [NQPTP](https://github.com/mikebrady/nqptp) 交叉编译，运行在 [open-xiaoai](https://github.com/idootop/open-xiaoai) 刷机后的音箱上。
 
-## 当前发布成果（r03）
+## 正式版 v1.0.0
 
-版本：**v5.6.1-oh2p.1**，基于用户实机通过的 r03（dev.3）。[版本记录与验收](docs/release-r03.md)。
+**[下载 OH2P AirPlay 2 安装包](https://github.com/yyxida/open-xiaoai-airplay/releases/download/v1.0.0/OH2P-AirPlay2-v1.0.0-armhf.tar.gz)** · [发布页与校验文件](https://github.com/yyxida/open-xiaoai-airplay/releases/tag/v1.0.0) · [安装与验收记录](docs/release-r03.md)
+
+v1.0.0 沿用 r03 实机验收的三个程序，保留 HomePod 广播型号 `AudioAccessory6,1`。GitHub 自动生成的 Source code 压缩包中，`airplay2/` 仍保留原项目的预编译程序。直接安装增强版请使用上面的安装包。
 
 ## 已测试环境
 
@@ -34,7 +36,7 @@
 | B 站等视频 App、系统音频、游戏 | ✅ | ❌ 发送端只发静音 |
 | 播放中唤醒“小爱同学” | ✅ | ✅ |
 | 重启后自动启动（原项目） | ✅ | ✅ |
-| r03 音乐灯、提示音限音量、TTS 自动压低与恢复 | ✅ | 未实测 |
+| r03 音乐灯、提示音限音量、小爱播报时压低音乐并在结束后恢复 | ✅ | 不包含 |
 
 ## 目录结构
 
@@ -57,7 +59,9 @@ docs/
 
 ## 安装
 
-前提：音箱已按 open-xiaoai 的[刷机教程](https://github.com/idootop/open-xiaoai/blob/main/docs/flash.md)刷入补丁固件，可以 SSH 登录。推荐先配置 [SSH 公钥认证](docs/ssh-pubkey.md)。先按下文从源码编译增强版；以下部署命令使用 build/dist 中的产物。
+音箱需已按 open-xiaoai 的[刷机教程](https://github.com/idootop/open-xiaoai/blob/main/docs/flash.md)刷入补丁固件，并可通过 SSH 登录。推荐先配置 [SSH 公钥认证](docs/ssh-pubkey.md)。升级前请备份 `/data/airplay/` 和现有的 `/data/init.sh`，停止旧版守护脚本及其子进程。
+
+下载并解压 [v1.0.0 安装包](https://github.com/yyxida/open-xiaoai-airplay/releases/tag/v1.0.0)，在解压出的 `OH2P-AirPlay2-v1.0.0/` 目录执行以下命令。请将 IP 换成自己的音箱地址。
 
 ```bash
 # 音箱上的 Dropbear 只支持 ssh-rsa；scp 需要 -O 使用旧协议
@@ -65,7 +69,7 @@ SPEAKER=root@192.168.31.240
 O="-o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa"
 
 ssh $O $SPEAKER 'mkdir -p /data/airplay'
-scp -O $O build/dist/shairport-sync build/dist/nqptp build/dist/voice-watch airplay2/shairport-sync.conf airplay2/airplay.conf airplay2/airplay.sh airplay2/ready.wav $SPEAKER:/data/airplay/
+scp -O $O shairport-sync nqptp voice-watch shairport-sync.conf airplay.conf airplay.sh ready.wav $SPEAKER:/data/airplay/
 ssh $O $SPEAKER 'chmod +x /data/airplay/shairport-sync /data/airplay/nqptp /data/airplay/voice-watch /data/airplay/airplay.sh'
 
 # 立即启动
@@ -116,10 +120,10 @@ git clone https://github.com/mikebrady/shairport-sync.git   # 与本仓库放在
 git -C shairport-sync checkout b991d913
 cd open-xiaoai-airplay/build
 ./build.sh              # AirPlay 2，产物在 build/dist/
-AIRPLAY=1 ./build.sh    # AirPlay 1
+# AIRPLAY=1 ./build.sh  # 仅在需要 AirPlay 1 时单独运行，会覆盖同名输出
 ```
 
-部署时将新编译的 `shairport-sync`、`voice-watch`（可执行）、更新后的 `airplay.sh`、`airplay.conf` 和 `shairport-sync.conf` 一并放入 `/data/airplay/`，先备份现有文件。停止旧守护后即可用 `/data/airplay/airplay.sh` 启动。详见 [语音闪避设计与验收](docs/voice-duck-design.md)。
+自行编译 AirPlay 2 时，取 `build/dist/` 下的 `shairport-sync`、`nqptp`、`voice-watch` 和 `airplay2/` 下的 `airplay.sh`、`airplay.conf`、`shairport-sync.conf`、`ready.wav`，放在同一个目录后按[安装步骤](#安装)部署。详见[语音闪避设计与验收](docs/voice-duck-design.md)。
 
 编译基于 open-xiaoai 提供的交叉编译环境 [`idootop/open-xiaoai-runtime:oh2p`](https://github.com/idootop/open-xiaoai/tree/main/packages/runtime)，详见[技术细节](docs/airplay.md#编译)。增强版采用固定上游版本：Shairport Sync 5.6.1（`b991d913`）、NQPTP 1.2.9。AP2 构建会应用 HomePod 型号补丁（AudioAccessory6,1）。
 

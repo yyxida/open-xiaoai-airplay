@@ -21,9 +21,9 @@
 | --- | --- | --- |
 | 音乐类 App（网易云等） | ✅ | ✅ |
 | 视频 App（B 站等）、系统音频、游戏 | ❌ iOS 只发送全零静音数据 | ✅ |
-| 进程 | shairport-sync | shairport-sync + nqptp |
+| 进程 | shairport-sync | shairport-sync + nqptp，启用语音闪避或灯条时另有 voice-watch |
 | 端口 | TCP 5000，UDP 6001–6010，UDP 5353 | TCP 7000，UDP 319/320（nqptp），UDP 5353 |
-| 二进制大小 | 约 1.3MB | 约 4.3MB + 22KB |
+| 二进制大小 | 约 1.3MB | 约 4.3MB + 22KB + 14KB |
 | 加密库 | mbed TLS | OpenSSL 3（AirPlay 2 配对代码直接调用 OpenSSL） |
 
 视频 / 系统音频需要和画面同步，较新的 iOS 只通过 AirPlay 2 的机制发送；面对只支持 AirPlay 1 的接收端，连接能建立但发送的是静音。
@@ -65,7 +65,7 @@ client 的所有功能（唤醒词、指令、播放状态监听，录音转发�
 - 其余依赖全部静态链接，版本见 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)
 - FFmpeg 只启用 alac、aac、pcm_s16be 解码器和 swresample，体积很小，44.1k → 48k 用 swresample 高质量重采样
 - `-Wl,--as-needed` 去掉多余的 `libatomic`（设备上没有）和 `libstdc++`
-- 依赖源码缓存在 `build/.build/dl`，编译好的静态库缓存在 `build/.build/prefix`，再次编译只重编 nqptp 和 shairport-sync
+- 依赖源码缓存在 `build/.build/dl`，编译好的静态库缓存在 `build/.build/prefix`，再次编译 AirPlay 2 时重编 nqptp、shairport-sync 和 voice-watch
 - 容器内下载失败（ffmpeg.org、gnupg.org 等在国内可能连不上）时，可以先在宿主机下载到 `build/.build/dl/`，文件名与 `build/scripts/build-in-docker.sh` 中 URL 的 basename 一致即可跳过下载
 
 `build/patches/` 中的补丁在编译时应用到 shairport-sync 源码副本上：
@@ -74,6 +74,8 @@ client 的所有功能（唤醒词、指令、播放状态监听，录音转发�
 | --- | --- |
 | `0001-tinysvcmdns-airplay2.patch` | 让内置的 tinysvcmdns 支持 AirPlay 2：额外注册 `_airplay._tcp`、使用运行时生成的 TXT 记录、实现 `mdns_update`；应答线程访问记录时加锁（递归锁，`populate_answers()` 内部也会加同一把锁）；TXT 字符串上限从 63 改为 255 字节（`pk=...` 超过 63 字节，原实现返回 NULL 导致段错误） |
 | `0002-uuid-sha1-compat.patch` | 固件自带的 libuuid 太旧，没有 `uuid_generate_sha1()`，用 OpenSSL 实现（与上游 macOS 兼容实现一致） |
+| `0003-voice-duck.patch` | 仅 AirPlay 2。小爱唤醒时平滑降低音乐振幅，播报结束后恢复 |
+| `0005-homepod-model.patch` | 仅 AirPlay 2。将广播型号设为 `AudioAccessory6,1`，源码已有该修改时跳过 |
 
 ## 使用说明
 
@@ -90,6 +92,8 @@ client 的所有功能（唤醒词、指令、播放状态监听，录音转发�
 ### 就绪提示音
 
 默认提示音是仓库中的 `airplay2/ready.wav`（约 1.5 秒，44.1kHz 16bit 立体声；整体降低 6 dB，结尾余音做了约 0.3 秒的平滑渐弱并补 0.15 秒静音，开头 5ms 淡入），部署到 `/data/airplay/ready.wav`。
+
+AirPlay 2 的 `READY_SOUND_VOLUME=40` 将提示音期间的系统音量限制在 `mysoftvol` 控件范围的 40% 以内。原音量更低时保持不变。播放结束时，只有控件仍为临时值才恢复原值，以保留用户中途调整的音量。
 
 替换方式（任选其一）：
 
@@ -114,7 +118,7 @@ macOS 上可以用自带的 `afconvert` 把 m4a / mp4 等转换为 wav：`afconv
 ### 查看运行状态
 
 ```bash
-ps | grep -E 'airplay.sh|shairport|nqptp'
+ps | grep -E 'airplay.sh|shairport|nqptp|voice-watch'
 netstat -lntup | grep -E 'shairport|nqptp'   # AirPlay 2: TCP 7000 + UDP 5353；nqptp: UDP 319/320
 cat /tmp/airplay.log /tmp/nqptp.log          # 守护脚本记录的输出（默认不带 -v）
 amixer -c 0 cget name=mysoftvol              # 小爱自身音量，AirPlay 不应改动它

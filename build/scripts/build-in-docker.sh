@@ -211,8 +211,11 @@ SPS=$BUILD/shairport-sync
 rm -rf "$SPS"
 cp -a /src "$SPS"
 for p in /work/patches/*.patch; do
-  if [ "$(basename "$p")" = 0005-homepod-model.patch ]; then
-    [ "$AIRPLAY" = 2 ] || continue
+  case "${p##*/}" in
+    0003-voice-duck.patch|0005-homepod-model.patch)
+      [ "$AIRPLAY" = 2 ] || continue ;;
+  esac
+  if [ "${p##*/}" = 0005-homepod-model.patch ]; then
     if grep -Fq 'config.model = strdup("AudioAccessory6,1");' "$SPS/shairport.c"; then
       continue # preserve a source tree that already has the released model
     fi
